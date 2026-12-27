@@ -2,11 +2,10 @@ import AppKit
 
 /// 按 `i` 查看当前图片的 AI 生成参数。
 ///
-/// 实现方式：在临时目录生成一个 `.command` 脚本，再交给系统用 Terminal 打开。
-/// 这样不需要 AppleScript 的「自动化」权限，也不必把路径拼进 AppleScript 字符串。
-/// 脚本执行完会 `exec -l` 一个交互式登录 shell，复用同一个 Terminal 窗口继续输入命令；
-/// 不再停在 `read` 等待回车，也不会留下无法继续操作的 `[Process completed]` 窗口。
-/// 使用 `-l` 是为了让 Terminal 仍把它当作登录 shell，避免关闭时把它当成额外进程而弹出终止确认。
+/// 实现方式：在临时目录生成一个 shell 脚本，再通过 Terminal 的 AppleScript
+/// `do script` 在新的顶层交互式 shell 中 `source` 它。命令结束后回到同一个
+/// 顶层 shell，不需要手动 `exec` 子 shell，因此不会因多出一个 zsh 导致关闭窗口时
+/// 弹出“仍有运行中的进程”；窗口可继续输入命令。首次使用会请求自动化权限。
 final class PromptTerminalService {
     static let shared = PromptTerminalService()
 
@@ -34,17 +33,22 @@ final class PromptTerminalService {
             let scriptURL = try makeScript(imagePath: image.url.path)
             try openInTerminal(scriptURL)
         } catch {
-            showError("无法在终端中查看 Prompt", detail: error.localizedDescription)
+            let nsError = error as NSError
+            var detail = nsError.localizedDescription
+            if nsError.code == -1743 {
+                detail += "\n请在 系统设置 → 隐私与安全性 → 自动化 中允许 ImageBrowser 控制 Terminal。"
+            }
+            showError("无法在终端中查看 Prompt", detail: detail)
         }
     }
 
     // MARK: - 生成脚本
 
-    /// 生成 `.command` 脚本。
+    /// 生成供 Terminal 顶层 shell `source` 的脚本。
     ///
     /// - Parameters:
     ///   - venvActivatePath / pinfoPath: 生产调用传 nil，使用固定路径；
-    ///     单元测试可注入临时假脚本，验证同一套生成模板能回到交互式 shell。
+    ///     单元测试可注入临时假脚本，验证同一套生成模板能回到顶层交互式 shell。
     func makeScript(
         imagePath: String,
         venvActivatePath: String? = nil,
@@ -58,28 +62,55 @@ final class PromptTerminalService {
 
         let activatePath = venvActivatePath ?? self.venvActivatePath
         let promptPath = pinfoPath ?? self.pinfoPath
-        let scriptURL = directory.appendingPathComponent("IBPrompt-\(UUID().uuidString).command")
+        let scriptURL = directory.appendingPathComponent("IBPrompt-\(UUID().uuidString).zsh")
         let script = """
         #!/bin/zsh
         # 由 ImageBrowser 生成：按 i 查看当前图片的 AI 生成参数。
         source \(shellQuoted(activatePath))
         python \(shellQuoted(promptPath)) \(shellQuoted(imagePath))
-        exit_code=$?
+        __ib_prompt_status=$?
         echo
-        if [ "$exit_code" -ne 0 ]; then
-          echo "pinfo.py 退出码：$exit_code"
+        if [ "$__ib_prompt_status" -ne 0 ]; then
+          echo "pinfo.py 退出码：$__ib_prompt_status"
         fi
-        echo "—— 查看完毕，已回到可输入命令的终端 ——"
-        exec -l "${SHELL:-/bin/zsh}" -i
+        echo "—— 查看完毕，可直接继续输入命令 ——"
+        unset __ib_prompt_status
         """
         try script.write(to: scriptURL, atomically: true, encoding: .utf8)
-        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+        try fileManager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: scriptURL.path)
         return scriptURL
     }
 
     /// zsh 单引号字符串：除单引号本身外不做任何展开；单引号用 `'\''` 转义。
     private func shellQuoted(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// 将脚本路径安全地嵌入 AppleScript 的字符串字面量。
+    private func appleScriptEscaped(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\t", with: "\\t")
+    }
+
+    /// Terminal -> AppleScript -> 顶层交互式 shell 的完整脚本命令。
+    ///
+    /// `do script` 会新建一个普通 Terminal 窗口并把命令交给该窗口的 shell；
+    /// 这里显式用 `/bin/zsh -c` 执行 `source`，既保证脚本使用 zsh 语法，又让命令
+    /// 结束后回到 Terminal 原本的顶层 shell，而不是留下一个额外交互式子 shell。
+    func appleScriptSource(forScriptAt scriptURL: URL) -> String {
+        let sourceCommand = "source \(shellQuoted(scriptURL.path))"
+        let command = "/bin/zsh -c \(shellQuoted(sourceCommand))"
+        let escapedCommand = appleScriptEscaped(command)
+        return """
+        tell application "Terminal"
+            activate
+            do script "\(escapedCommand)"
+        end tell
+        """
     }
 
     /// 只清理一天前的旧脚本，避免影响刚生成、Terminal 可能还没读完的文件。
@@ -102,27 +133,28 @@ final class PromptTerminalService {
     // MARK: - 打开 Terminal
 
     private func openInTerminal(_ scriptURL: URL) throws {
-        guard let terminalURL = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: "com.apple.Terminal"
+        guard let applescript = NSAppleScript(
+            source: appleScriptSource(forScriptAt: scriptURL)
         ) else {
             throw NSError(
                 domain: "PromptTerminalService",
-                code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "找不到系统 Terminal 应用"]
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "无法创建 Terminal AppleScript"]
             )
         }
 
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.open(
-            [scriptURL],
-            withApplicationAt: terminalURL,
-            configuration: configuration
-        ) { [weak self] _, error in
-            guard let error = error else { return }
-            DispatchQueue.main.async {
-                self?.showError("无法打开终端", detail: error.localizedDescription)
-            }
+        var errorInfo: NSDictionary?
+        applescript.executeAndReturnError(&errorInfo)
+        if let errorInfo {
+            let message = errorInfo[NSAppleScript.errorMessage] as? String
+                ?? errorInfo[NSAppleScript.errorBriefMessage] as? String
+                ?? "Terminal 返回了未知错误"
+            let code = (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue ?? 2
+            throw NSError(
+                domain: "NSAppleScript",
+                code: code,
+                userInfo: [NSLocalizedDescriptionKey: message]
+            )
         }
     }
 

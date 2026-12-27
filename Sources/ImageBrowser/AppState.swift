@@ -31,9 +31,9 @@ class AppState: ObservableObject {
     /// 方法，从编译期就杜绝"后台线程直接赋值"的可能。
     ///
     /// 背景：修复前 `ImageLoaderService.loadImagesFromFolder`（后台线程）
-    /// 与 `ImageDetailViewModel.cleanupCache`（cacheQueue 后台队列）会直接
-    /// 读取本属性，而主线程正在 `append(contentsOf:)` / `removeAll`，构成
-    /// 数据竞争，可能读到中间状态甚至数组越界崩溃。
+    /// 与详情图缓存的旧后台清理路径会直接读取本属性，而主线程正在
+    /// `append(contentsOf:)` / `removeAll`，构成数据竞争，可能读到中间状态
+    /// 甚至数组越界崩溃。
     /// 后台任务若需要这份列表，必须由主线程先取出**快照**再作为参数传入，
     /// 禁止跨线程直接读取（参见 `ImageLoaderService.loadImagesFromFolder`
     /// 的 `reusableItems` 参数）。
@@ -216,24 +216,14 @@ class AppState: ObservableObject {
 class BrowserWindowState: ObservableObject {
     /// 当前选中图片的稳定 ID。
     ///
-    /// 写入必须经过 `select(_:)`，由它同时更新旧、新两个 `ImageItem.isSelected`。
-    /// 列表不再观察整个 `BrowserWindowState`，只观察各自 ImageItem 的选中状态。
+    /// 写入必须经过 `select(_:)`。真正的选中外观由 `NSCollectionView` 的
+    /// `selectionIndexPaths` 管理；这里只保存当前图片的稳定 ID。
     @Published private(set) var selectedImageID: UUID?
-    @Published var scrollOffset: CGPoint = .zero
 
-    /// 当前选中项。弱引用，真正的所有权仍在列表数组中。
-    private weak var selectedImageItem: ImageItem?
-
-    /// 统一修改选中态：只通知旧选中项和新选中项，不触发整个网格失效。
-    /// 所有原本写 `selectedImageID = ...` 的调用点都应改为调用本方法。
+    /// 统一修改选中 ID。所有原本写 `selectedImageID = ...` 的调用点都调用这里。
     func select(_ imageItem: ImageItem?) {
-        if selectedImageItem === imageItem, selectedImageID == imageItem?.id {
-            return
-        }
-
-        selectedImageItem?.setSelected(false)
-        selectedImageItem = imageItem
-        imageItem?.setSelected(true)
-        selectedImageID = imageItem?.id
+        let newID = imageItem?.id
+        guard selectedImageID != newID else { return }
+        selectedImageID = newID
     }
 }

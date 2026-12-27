@@ -10,7 +10,14 @@ struct ImageBrowserView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if viewModel.isLoading {
+            // 只有首次加载 / 切换来源清空列表后才显示整页 loading。
+            // 原地刷新 (`r`) 期间必须保留同一个 NSCollectionView 实例：
+            // 一旦切进 loading 分支，它会被销毁重建，窗口第一响应者随之丢失，
+            // 依赖 NSCollectionView 原生键盘导航的上下键就会失效。
+            if Self.shouldShowLoadingView(
+                isLoading: viewModel.isLoading,
+                imageCount: appState.images.count
+            ) {
                 loadingView
             } else if let errorMessage = viewModel.errorMessage {
                 errorView(message: errorMessage)
@@ -37,7 +44,6 @@ struct ImageBrowserView: View {
                 .padding(.leading, 20)
                 .padding(.bottom, 20)
         }
-        // .edgesIgnoringSafeArea(.top) // 可以将列表向上提一点,但是移动窗口时会激活图片ondrag
         // 标题栏渐变底板：滚动时缩略图会从标题栏下方经过，系统标题同样需要垫一层，
         // 否则深色外观下白字压在浅色缩略图上一样看不清。
         // 注意挂在最外层 VStack 上（和排序按钮同一层），不能进 `ImageGridView`：
@@ -89,6 +95,12 @@ struct ImageBrowserView: View {
     // P0-2 修复：`setupNotificationListeners()` 已删除，
     // `.reloadImages` 的订阅改用体上的 `.onReceive`（见 body），
     // 避免 `onAppear` 每次触发都追加一个永不释放的订阅。
+
+    /// 整页 loading 只用于没有可显示内容的首次加载 / 切换来源。
+    /// 原地刷新时保留现有列表，避免 NSCollectionView 被重建后丢失键盘焦点。
+    static func shouldShowLoadingView(isLoading: Bool, imageCount: Int) -> Bool {
+        isLoading && imageCount == 0
+    }
 
     // 显示删除确认对话框
     private func showDeleteConfirmation(for imageItem: ImageItem) {

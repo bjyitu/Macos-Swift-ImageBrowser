@@ -15,5 +15,10 @@ let package = Package(
                 .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", "Info.plist"])
             ]
         ),
+        .testTarget(
+            name: "ImageBrowserTests",
+            dependencies: ["ImageBrowser"],
+            path: "Tests/ImageBrowserTests"
+        )
     ]
 )

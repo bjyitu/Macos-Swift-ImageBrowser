@@ -11,7 +11,6 @@ extension Notification.Name {
     static let openDetailWindow = Notification.Name("com.imagebrowser.openDetailWindow")
     /// 详情窗口内容区发生真正的双击（标题栏区域已被 `DetailWindow` 过滤）。
     static let detailWindowContentDoubleClick = Notification.Name("com.imagebrowser.detailWindowContentDoubleClick")
-    static let showLaunchWindow = Notification.Name("com.imagebrowser.showLaunchWindow")
     // P1-14 修复：`.updateBrowserWindowTitle` 已移除。
     // 列表窗口标题改由 AppDelegate 直接订阅 `AppState.shared.$images` 刷新，
     // 该通知的发送方与订阅方均已不存在（原便捷方法的 title 参数也从未被使用）。
@@ -182,11 +181,6 @@ class NotificationManager: ObservableObject {
     // P1-14 修复：原 `updateBrowserWindowTitle(_ title:)` 已移除。
     // 它的 `title` 参数从未被使用（接收方永远按 AppState 重算），
     // 且订阅方已改为直接观察 `AppState.shared.$images`。
-    
-    /// 发送显示启动窗口通知
-    func showLaunchWindow() {
-        post(name: .showLaunchWindow)
-    }
     
     // MARK: - 日志记录
     

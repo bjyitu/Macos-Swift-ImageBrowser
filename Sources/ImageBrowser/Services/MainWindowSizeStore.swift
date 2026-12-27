@@ -1,8 +1,9 @@
 import AppKit
 
-/// 持久化 launch / 列表窗口共用的外框尺寸。
+/// 持久化列表窗口的外框尺寸。
 ///
-/// 两个窗口在显示切换时互相同步边框；这里负责跨进程重启保留最后一次尺寸。
+/// 只负责列表窗口跨进程重启保留最后一次尺寸；launch 窗口固定为 800×600，
+/// 两者不再同步尺寸。
 /// 只保存宽高，不保存屏幕位置，避免外接显示器变化后把窗口恢复到不可见区域。
 struct MainWindowSizeStore {
     static let shared = MainWindowSizeStore()

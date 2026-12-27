@@ -103,5 +103,9 @@
     <!-- 应用程序类别 -->
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.graphics-design</string>
+
+    <!-- 按 i 时通过 AppleScript 让 Terminal 在普通顶层 shell 中执行查看命令 -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>ImageBrowser 需要使用 Terminal 来显示当前图片的 AI 生成参数。</string>
 </dict>
 </plist>

@@ -6,11 +6,6 @@ class ImageItem: Identifiable, ObservableObject, Equatable {
     let url: URL
     let name: String
     @Published var thumbnailData: Data? // 使用Data存储缩略图数据
-    /// 列表选中状态。
-    ///
-    /// 只由 `BrowserWindowState.select(_:)` 修改。它保留给键盘操作与详情页导航读取；
-    /// `NSCollectionView` 的选中外观由 collection view item 自己管理。
-    @Published private(set) var isSelected = false
     /// 图片像素尺寸，用来计算列表宽高比、缩略图目标尺寸和详情窗口大小。
     ///
     /// 创建列表时先放 1×1 占位，由 ViewModel 在某一批上屏前通过
@@ -106,11 +101,6 @@ class ImageItem: Identifiable, ObservableObject, Equatable {
               newSize.width > 0, newSize.height > 0 else { return }
         self.size = newSize
         self.isPixelSizeLoaded = true
-    }
-
-    func setSelected(_ selected: Bool) {
-        guard isSelected != selected else { return }
-        isSelected = selected
     }
 
     // MARK: - 元数据读取

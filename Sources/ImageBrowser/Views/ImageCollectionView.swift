@@ -7,12 +7,26 @@ final class ImageCollectionView: NSCollectionView {
     var onItemDoubleClick: ((IndexPath) -> Void)?
 
     override func mouseDown(with event: NSEvent) {
+        // 列表区为恢复透明标题栏而铺到了标题栏下方；落在标题栏范围内的按下
+        // 属于窗口拖动，不应交给 NSCollectionView 选中图片或触发双击。
+        if isInTitlebar(event) {
+            window?.performDrag(with: event)
+            return
+        }
+
         let point = convert(event.locationInWindow, from: nil)
         let clickedIndexPath = event.clickCount == 2 ? indexPathForItem(at: point) : nil
         super.mouseDown(with: event)
         if let clickedIndexPath {
             onItemDoubleClick?(clickedIndexPath)
         }
+    }
+
+    /// 与 `DetailWindow.isInTitlebar(_:)` 使用同一套 AppKit 判定：即使内容视图因
+    /// `.fullSizeContentView` 铺到标题栏下方，`contentLayoutRect` 顶部仍只到标题栏下沿。
+    private func isInTitlebar(_ event: NSEvent) -> Bool {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return false }
+        return event.locationInWindow.y >= window.contentLayoutRect.maxY
     }
 }
 

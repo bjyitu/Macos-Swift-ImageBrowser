@@ -42,8 +42,6 @@ struct LaunchView: View {
                 handleDrop(providers: providers)
             }
         }
-        // 与列表页保持一致的最小尺寸；切换窗口时 AppDelegate 还会同步实际边框尺寸。
-        .frame(minWidth: 1200, minHeight: 700)
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 // 空的按钮，保持布局一致性
